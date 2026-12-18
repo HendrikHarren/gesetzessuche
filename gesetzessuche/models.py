@@ -3,6 +3,7 @@ Pydantic Models für das gii-norm.dtd Schema
 Vollständige Abbildung der offiziellen DTD-Definition von gesetze-im-internet.de
 """
 
+import re
 from datetime import date
 from typing import List, Literal, Optional, TypedDict, Union
 
@@ -402,14 +403,28 @@ class Dokumente(BaseModel):
         ]
 
     def find_paragraph(self, enbez: str) -> Optional[Norm]:
-        """Findet einen Paragraphen nach seiner Bezeichnung (z.B. '§ 1')"""
-        enbez_normalized = enbez.replace("§", "").strip()
+        """Findet einen Paragraphen oder Artikel nach seiner Bezeichnung (z.B. '§ 1', 'Art 3')"""
+        kind, number = split_enbez(enbez)
         for norm in self.get_paragraphen():
             if norm.metadaten and norm.metadaten.enbez:
-                norm_enbez = norm.metadaten.enbez.replace("§", "").strip()
-                if norm_enbez == enbez_normalized:
+                norm_kind, norm_number = split_enbez(norm.metadaten.enbez)
+                if norm_number == number and norm_kind == kind:
                     return norm
         return None
+
+
+def split_enbez(enbez: str) -> tuple[str, str]:
+    """Split an enbez like '§ 3' or 'Art 3' into (kind, number).
+
+    kind is '§' or 'Art'; number is the remainder (e.g. '3', '8b').
+    """
+    text = enbez.strip()
+    if text.startswith("§"):
+        return "§", text[1:].strip()
+    match = re.match(r"^(?:Artikel|Art\.?)\s*(.*)$", text, re.IGNORECASE)
+    if match:
+        return "Art", match.group(1).strip()
+    return "§", text
 
 
 # Rebuild all models with forward references to ContentElement

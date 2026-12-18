@@ -192,6 +192,16 @@ class GesetzParser:
             if parsed_s is not None:
                 standangabe_list.append(parsed_s)
 
+        gliederungseinheit = self.parse_gliederungseinheit(
+            elem.find("gliederungseinheit")
+        )
+        enbez = self._get_text(elem, "enbez")
+        if not enbez and gliederungseinheit and gliederungseinheit.gliederungsbez:
+            # Some laws (e.g. EGBGB, EGZPO) carry the article number only in
+            # the structure unit ("Art 3") instead of <enbez>.
+            bez = gliederungseinheit.gliederungsbez.strip()
+            if re.fullmatch(r"Art\s+\d+[a-z]?", bez):
+                enbez = bez
         return Metadaten(
             jurabk=self._get_all_text(elem, "jurabk"),
             amtabk=self._get_text(elem, "amtabk"),
@@ -204,11 +214,9 @@ class GesetzParser:
             kurzue=self._get_text(elem, "kurzue"),
             langue=self._get_text(elem, "langue"),
             standangabe=standangabe_list,
-            enbez=self._get_text(elem, "enbez"),
+            enbez=enbez,
             titel=self._get_text(elem, "titel"),
-            gliederungseinheit=self.parse_gliederungseinheit(
-                elem.find("gliederungseinheit")
-            ),
+            gliederungseinheit=gliederungseinheit,
         )
 
     def parse_img(self, elem: ET.Element) -> IMG:
