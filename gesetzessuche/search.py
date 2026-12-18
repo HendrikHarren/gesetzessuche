@@ -8,7 +8,9 @@ Provides the LawSearch class for:
 - Displaying law information
 """
 
-from .models import Dokumente, Norm, P, DL, SearchResult
+import re
+
+from .models import Dokumente, Norm, P, DL, SearchResult, split_enbez
 from .utils import parse_law_reference, extract_text_from_norm
 from .formatting import format_p_element, format_norm_content
 
@@ -61,7 +63,7 @@ class LawSearch:
 
         return "\n".join(result)
 
-    def find_paragraph(self, paragraph_num: str) -> str | None:
+    def find_paragraph(self, paragraph_num: str, kind: str | None = None) -> str | None:
         """
         Find a specific paragraph by number.
 
@@ -71,21 +73,21 @@ class LawSearch:
         Returns:
             Formatted paragraph text or None if not found
         """
-        paragraph_num = paragraph_num.replace("§", "").strip()
+        paragraph_num = split_enbez(paragraph_num)[1]
 
         paragraphs = self.documents.get_paragraphen()
         for norm in paragraphs:
             if not norm.metadaten or not norm.metadaten.enbez:
                 continue
 
-            current_para = norm.metadaten.enbez.replace("§", "").strip()
-            if current_para == paragraph_num:
+            current_kind, current_para = split_enbez(norm.metadaten.enbez)
+            if current_para == paragraph_num and kind in (None, current_kind):
                 return self._format_paragraph(norm)
 
         return None
 
     def find_paragraph_section(
-        self, paragraph_num: str, section_num: str
+        self, paragraph_num: str, section_num: str, kind: str | None = None
     ) -> str | None:
         """
         Find a specific section (Absatz) in a paragraph.
@@ -97,15 +99,15 @@ class LawSearch:
         Returns:
             Formatted section text or None if not found
         """
-        paragraph_num = paragraph_num.replace("§", "").strip()
+        paragraph_num = split_enbez(paragraph_num)[1]
 
         paragraphs = self.documents.get_paragraphen()
         for norm in paragraphs:
             if not norm.metadaten or not norm.metadaten.enbez:
                 continue
 
-            current_para = norm.metadaten.enbez.replace("§", "").strip()
-            if current_para == paragraph_num:
+            current_kind, current_para = split_enbez(norm.metadaten.enbez)
+            if current_para == paragraph_num and kind in (None, current_kind):
                 return self._find_section_in_norm(norm, section_num)
 
         return None
@@ -281,6 +283,10 @@ class LawSearch:
         if not parsed:
             return None
 
+        # Distinguish "§ 3" from "Art. 3" (laws like EGBGB have both)
+        marker = re.search(r"§|Artikel|Art\.?", reference, re.IGNORECASE)
+        kind = None if not marker else ("§" if marker.group(0) == "§" else "Art")
+
         # For complex references (with Nummer, Buchstabe, or Satz),
         # show the entire section instead of trying to extract parts
         # This preserves context and shows the actual structure from the norm
@@ -288,7 +294,7 @@ class LawSearch:
             # Show the section with a note about what was searched for
             if parsed["section"]:
                 result = self.find_paragraph_section(
-                    parsed["paragraph"], parsed["section"]
+                    parsed["paragraph"], parsed["section"], kind
                 )
                 if result:
                     # Add a note about the specific reference
@@ -309,14 +315,16 @@ class LawSearch:
                 return result
             else:
                 # No section specified, show entire paragraph
-                return self.find_paragraph(parsed["paragraph"])
+                return self.find_paragraph(parsed["paragraph"], kind)
 
         # If we have section but no complex parts, use find_paragraph_section
         if parsed["section"]:
-            return self.find_paragraph_section(parsed["paragraph"], parsed["section"])
+            return self.find_paragraph_section(
+                parsed["paragraph"], parsed["section"], kind
+            )
 
         # Otherwise just get the paragraph
-        return self.find_paragraph(parsed["paragraph"])
+        return self.find_paragraph(parsed["paragraph"], kind)
 
     def show_info(self) -> str:
         """
